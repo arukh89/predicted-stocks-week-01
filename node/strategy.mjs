@@ -97,7 +97,11 @@ export function regimeFor({ spy, qqq, breadth, sessionReturn, drawdown }) {
   const indexTrend = ((spy?.trend ?? 0) + (qqq?.trend ?? 0)) / 2;
   const indexDay = ((spy?.dayReturn ?? 0) + (qqq?.dayReturn ?? 0)) / 2;
   let gross = 0.55;
-  if (indexDay > 0.002 && indexTrend > 0 && breadth >= 0.55) gross = 0.75;
+  // Owner decision 23 Dec: aggressive basket after a good PCE print.
+  // Strong tape (green indexes, breadth, trend) sizes to the top of the
+  // planned range and a step above it; weak tape stays defensive below.
+  if (indexDay > 0.004 && indexTrend > 0.001 && breadth >= 0.7) gross = 0.9;
+  else if (indexDay > 0.002 && indexTrend > 0 && breadth >= 0.55) gross = 0.75;
   else if (indexDay < -0.004 || breadth < 0.3) gross = 0.18;
   else if (indexDay < 0 || indexTrend < -0.001) gross = 0.38;
   if (sessionReturn >= 0.007) gross = Math.min(gross, 0.2);
