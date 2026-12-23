@@ -101,7 +101,10 @@ export function regimeFor({ spy, qqq, breadth, sessionReturn, drawdown }) {
   // Strong tape (green indexes, breadth, trend) sizes to the top of the
   // planned range and a step above it; weak tape stays defensive below.
   if (indexDay > 0.004 && indexTrend > 0.001 && breadth >= 0.7) gross = 0.9;
-  else if (indexDay > 0.002 && indexTrend > 0 && breadth >= 0.55) gross = 0.75;
+  // Owner override 23 Dec 18:25 WIB: good PCE + green tape at any size
+  // sizes the entry basket at 0.75; thin green no longer drops to 0.55.
+  // The tape is the PCE reaction the bot can see; red tape stays defensive.
+  else if (indexDay > 0) gross = 0.75;
   else if (indexDay < -0.004 || breadth < 0.3) gross = 0.18;
   else if (indexDay < 0 || indexTrend < -0.001) gross = 0.38;
   if (sessionReturn >= 0.007) gross = Math.min(gross, 0.2);
