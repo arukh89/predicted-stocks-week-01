@@ -1,5 +1,5 @@
 import assert from 'node:assert';
-import { scoreSymbol, targetWeights, regimeFor, mppmGamma10, slotFor } from '../node/strategy.mjs';
+import { scoreSymbol, targetWeights, regimeFor, mppmGamma10, slotFor, splitQty } from '../node/strategy.mjs';
 
 function bars(start, step, n = 40) {
   return Array.from({ length: n }, (_, i) => {
@@ -55,4 +55,10 @@ assert.equal(slotFor('2026-12-30', 950), 'flatten');
 assert.equal(slotFor('2026-12-24', 770), 'trim');
 assert.equal(slotFor('2026-12-24', 815), null);
 assert.equal(slotFor('2026-12-23', 700), null);
+assert.equal(slotFor('2026-12-24', 640), 'entry', 'entry retry window');
+// Venue size cap: chunks stay under 24% of equity and sum to the quantity.
+const chunks = splitQty(1000, 100, 100000);
+assert.ok(chunks.length === 5 && chunks.every((c) => c * 100 <= 24000 + 1e-9), 'chunk cap');
+assert.ok(Math.abs(chunks.reduce((a, b) => a + b, 0) - 1000) < 1e-9, 'chunk sum');
+assert.deepEqual(splitQty(10, 100, 100000), [10], 'small order unchunked');
 console.log('all strategy tests passed');

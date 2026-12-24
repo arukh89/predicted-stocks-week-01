@@ -10,7 +10,7 @@
 // Env: CT_API_KEY, RACE_COMMIT8, optional PREDICTED_API_URL, STATE_FILE,
 //      POLL_SEC (default 300), DRY_RUN=1, ONCE=1.
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
-import { UNIVERSE, scoreSymbol, targetWeights, regimeFor, slotFor } from './strategy.mjs';
+import { UNIVERSE, scoreSymbol, targetWeights, regimeFor, slotFor, splitQty } from './strategy.mjs';
 
 const API = (process.env.PREDICTED_API_URL || 'https://api.predicted.gg').replace(/\/+$/, '');
 const KEY = process.env.CT_API_KEY;
@@ -83,15 +83,17 @@ async function placeOrder(order) {
   return accepted;
 }
 
-async function sellFraction(positions, priceOf, fraction, label) {
+async function sellFraction(positions, priceOf, fraction, label, equity) {
   for (const [symbol, p] of positions) {
     const price = priceOf(symbol);
     if (!price || p.qty <= 0) continue;
     const qty = p.qty * fraction;
     if (qty * price < 300) continue;
     console.log(label, symbol, 'sell', (fraction * 100).toFixed(0) + '%');
-    await placeOrder({ symbol, side: 'sell', type: 'limit', qty: qty.toFixed(6),
-      limit_price: (price * 0.9975).toFixed(2), extended_hours: false });
+    for (const chunk of splitQty(qty, price, equity)) {
+      await placeOrder({ symbol, side: 'sell', type: 'limit', qty: chunk.toFixed(6),
+        limit_price: (price * 0.9975).toFixed(2), extended_hours: false });
+    }
   }
 }
 
@@ -145,19 +147,19 @@ async function tick() {
   // it exists for; the cut/halt still bound a falling-index session.
   if (drawdown >= 0.032 && positions.size) {
     console.log('EMERGENCY flat: drawdown', (drawdown * 100).toFixed(3) + '%');
-    await sellFraction(positions, priceOf, 1, 'emergency');
+    await sellFraction(positions, priceOf, 1, 'emergency', equity);
     state.halted = date; saveState(); return;
   }
   if (sessionReturn <= -0.016 && state.cutHalf !== date && positions.size) {
-    await sellFraction(positions, priceOf, 0.5, 'cut-half');
+    await sellFraction(positions, priceOf, 0.5, 'cut-half', equity);
     state.cutHalf = date; saveState(); return;
   }
   if (sessionReturn >= 0.04 && state.lockedQuarter !== date && positions.size) {
-    await sellFraction(positions, priceOf, 0.75, 'lock-to-quarter');
+    await sellFraction(positions, priceOf, 0.75, 'lock-to-quarter', equity);
     state.lockedQuarter = date; state.lockedHalf = date; saveState(); return;
   }
   if (sessionReturn >= 0.024 && state.lockedHalf !== date && positions.size) {
-    await sellFraction(positions, priceOf, 0.5, 'lock-half');
+    await sellFraction(positions, priceOf, 0.5, 'lock-half', equity);
     state.lockedHalf = date; saveState(); return;
   }
 
@@ -171,8 +173,8 @@ async function tick() {
   state.slotsDone[slotKey] = new Date().toISOString();
   saveState();
 
-  if (slot === 'flatten') { await sellFraction(positions, priceOf, 1, 'final-flatten'); return; }
-  if (slot === 'trim') { await sellFraction(positions, priceOf, 0.5, 'overnight-trim'); return; }
+  if (slot === 'flatten') { await sellFraction(positions, priceOf, 1, 'final-flatten', equity); return; }
+  if (slot === 'trim') { await sellFraction(positions, priceOf, 0.5, 'overnight-trim', equity); return; }
 
   const breadth = scored.length
     ? scored.filter((s) => s.dayReturn > 0).length / scored.length : 0;
@@ -194,18 +196,30 @@ async function tick() {
     orders.push({ symbol: s, price, delta, heldQty: positions.get(s)?.qty || 0 });
   }
   orders.sort((a, b) => a.delta - b.delta);
+  let failures = 0;
   for (const o of orders) {
-    if (o.delta < 0) {
-      const qty = Math.min(o.heldQty, Math.abs(o.delta) / o.price);
-      if (qty <= 0) continue;
-      await placeOrder({ symbol: o.symbol, side: 'sell', type: 'limit',
-        qty: qty.toFixed(6), limit_price: (o.price * 0.9975).toFixed(2),
-        extended_hours: false });
-    } else {
-      await placeOrder({ symbol: o.symbol, side: 'buy', type: 'limit',
-        qty: (o.delta / o.price).toFixed(6),
-        limit_price: (o.price * 1.0025).toFixed(2), extended_hours: false });
+    const side = o.delta < 0 ? 'sell' : 'buy';
+    const qty = side === 'sell'
+      ? Math.min(o.heldQty, Math.abs(o.delta) / o.price)
+      : o.delta / o.price;
+    if (qty <= 0) continue;
+    const limit = side === 'sell' ? o.price * 0.9975 : o.price * 1.0025;
+    for (const chunk of splitQty(qty, o.price, equity)) {
+      try {
+        await placeOrder({ symbol: o.symbol, side, type: 'limit',
+          qty: chunk.toFixed(6), limit_price: limit.toFixed(2),
+          extended_hours: false });
+      } catch (e) {
+        failures += 1;
+        console.error('order failed', side, o.symbol, e.message);
+      }
     }
+  }
+  if (failures) {
+    // Leave the slot unconsumed so the next tick retries the remaining
+    // gaps instead of sitting flat after a venue refusal.
+    delete state.slotsDone[slotKey];
+    console.error(slot, 'incomplete:', failures, 'order(s) refused, will retry');
   }
   saveState();
 }

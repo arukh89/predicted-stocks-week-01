@@ -137,13 +137,30 @@ export function mppmGamma10(splitReturns, periodsPerYear = 252) {
   return (periodsPerYear / -9) * Math.log(mean);
 }
 
+// The venue refuses any single order above 25% of equity (learned live
+// 24 Dec: the all-in entry sells filled, every buy above the cap was
+// refused and the account sat flat). Split a quantity into chunks whose
+// notional stays under 24% of equity so gross 1.95 targets can fill.
+export function splitQty(qty, price, equity, capFraction = 0.24) {
+  if (!(qty > 0) || !(price > 0) || !(equity > 0)) return [];
+  const maxQty = (capFraction * equity) / price;
+  const chunks = [];
+  let remaining = qty;
+  while (remaining > maxQty) { chunks.push(maxQty); remaining -= maxQty; }
+  if (remaining > 0) chunks.push(remaining);
+  return chunks;
+}
+
 // Scheduled action slots in ET minutes. Orders happen only here, or on an
 // emergency/profit-lock trigger — never on a plain monitor tick or restart.
+// The entry window runs to 11:15 ET so a failed entry (venue refusal,
+// restart) can retry on a later tick the same session; the slot still
+// runs at most once per session.
 export function slotFor(date, minutes) {
   const early = date === '2026-12-24';
   const final = date === '2026-12-30';
   const close = early ? 780 : 960; // 13:00 / 16:00 ET
-  if (minutes >= 600 && minutes < 615) return 'entry';          // 10:00
+  if (minutes >= 600 && minutes < 675) return 'entry';          // 10:00-11:15
   if (!early && minutes >= 810 && minutes < 825) return 'midday'; // 13:30
   if (minutes >= close - 15 && minutes < close - 2) return final ? 'flatten' : 'trim';
   return null;
