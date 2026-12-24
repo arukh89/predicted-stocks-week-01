@@ -3,9 +3,11 @@
 // quality basket at gross 0.75 and finished +0.36% — but the paid cutoff
 // after one split already sat at +2.10%, set by leveraged-ETF books running
 // ~196% notional in 2x/3x funds. Owner decision 24 Dec: chase the paid
-// zone or finish at zero. From session 2 the basket therefore leads with
-// leveraged index ETFs (TQQQ/UPRO/SPXL/TECL/SOXL 3x, QLD/SSO 2x) at gross
-// 1.3 on any green tape, 1.5 on a strong tape, still rebalancing only at
+// zone or finish at zero; later that day, all-in high risk. From session 2
+// the basket therefore leads with leveraged index ETFs (TQQQ/UPRO/SPXL/
+// TECL/SOXL 3x, QLD/SSO 2x), five names at gross 1.95 on any green tape
+// (the venue buying-power ceiling is ~2.0x equity; 1.95 leaves an
+// execution buffer), still rebalancing only at
 // scheduled slots, locking half of a big session gain, trimming to half
 // overnight, and flattening on the final session. Red tape stays
 // defensive: leveraged size is never added into a falling index.
@@ -107,26 +109,26 @@ export function targetWeights(scored, regime) {
   return weights;
 }
 
-// Gross ladder (owner chase decision 24 Dec, superseding the 23 Dec
-// aggressive-basket ladder): green tape sizes leveraged gross 1.3, strong
-// tape 1.5; red tape stays defensive and never adds leveraged size into a
-// falling index. Profit/drawdown caps are rescaled to leveraged moves:
-// lock half of a +1.2% session, quarter at +2.4%; cut at -0.8% session,
-// halt at 1.6% drawdown.
+// Gross ladder (owner all-in decision 24 Dec 20:28 WIB, superseding the
+// 1.3/1.5 chase ladder from earlier that day): any green tape sizes the
+// five-name leveraged-led basket at gross 1.95, the practical venue
+// ceiling; red tape stays defensive and never adds leveraged size into a
+// falling index. Profit/drawdown caps are rescaled to all-in moves:
+// lock half of a +2.4% session, quarter at +4%; cut at -1.6% session,
+// halt at 3.2% drawdown.
 export function regimeFor({ spy, qqq, breadth, sessionReturn, drawdown }) {
   const indexTrend = ((spy?.trend ?? 0) + (qqq?.trend ?? 0)) / 2;
   const indexDay = ((spy?.dayReturn ?? 0) + (qqq?.dayReturn ?? 0)) / 2;
   let gross = 0.55;
-  if (indexDay > 0.004 && indexTrend > 0.001 && breadth >= 0.7) gross = 1.5;
-  else if (indexDay > 0) gross = 1.3;
+  if (indexDay > 0) gross = 1.95;
   else if (indexDay < -0.004 || breadth < 0.3) gross = 0.18;
   else if (indexDay < 0 || indexTrend < -0.001) gross = 0.38;
-  if (sessionReturn >= 0.024) gross = Math.min(gross, 0.4);
-  else if (sessionReturn >= 0.012) gross = Math.min(gross, 0.7);
-  if (drawdown >= 0.016) gross = 0;
-  else if (drawdown >= 0.008) gross = Math.min(gross, 0.5);
-  else if (drawdown >= 0.004) gross = Math.min(gross, 0.9);
-  return { gross, basketSize: 5, maxName: 0.4, indexDay, indexTrend };
+  if (sessionReturn >= 0.04) gross = Math.min(gross, 0.7);
+  else if (sessionReturn >= 0.024) gross = Math.min(gross, 1.0);
+  if (drawdown >= 0.032) gross = 0;
+  else if (drawdown >= 0.016) gross = Math.min(gross, 0.9);
+  else if (drawdown >= 0.008) gross = Math.min(gross, 1.4);
+  return { gross, basketSize: 5, maxName: 0.65, indexDay, indexTrend };
 }
 
 export function mppmGamma10(splitReturns, periodsPerYear = 252) {

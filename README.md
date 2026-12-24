@@ -9,7 +9,8 @@ predicted.gg week race, sized for MPPM(gamma=10). Session 1 ran a
 diversified quality basket (relative strength, VWAP, EMA trend) and
 finished +0.36% against a +2.10% paid cutoff set by leveraged-ETF books;
 from session 2 the basket leads with leveraged index ETFs (TQQQ/UPRO/
-SPXL/TECL/SOXL/QLD/SSO) at gross 1.3 on green tape, 1.5 on strong tape,
+SPXL/TECL/SOXL/QLD/SSO), five names at gross 1.95 on any green tape
+(all-in under the venue's ~2.0x buying-power ceiling),
 defensive on red. Scheduled rebalances only (10:00 / 13:30 / pre-close
 ET), half-profit locks rescaled to leveraged moves, overnight trim to
 half, final-session flatten, drawdown cut/halt. No order is placed by a
