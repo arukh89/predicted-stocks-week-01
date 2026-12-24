@@ -1,17 +1,22 @@
 // Cakra Week Equities — pure strategy math for predicted-stocks-week-01.
-// Five NYSE splits, MPPM(gamma=10): a negative split costs far more than a
-// big positive split earns, so the desk sizes a diversified quality basket,
-// rebalances rarely, locks half of session profit, trims to half overnight,
-// and flattens on the final session. Lessons carried from the 24h race:
-// churn (107 fills) burned realized PnL, all-in after a catalyst round-
-// tripped, and restart rebalances were pure cost. This version trades at
-// scheduled slots only; a monitor tick never rebalances by itself.
+// Five NYSE splits, MPPM(gamma=10). Session 1 (23 Dec) ran a diversified
+// quality basket at gross 0.75 and finished +0.36% — but the paid cutoff
+// after one split already sat at +2.10%, set by leveraged-ETF books running
+// ~196% notional in 2x/3x funds. Owner decision 24 Dec: chase the paid
+// zone or finish at zero. From session 2 the basket therefore leads with
+// leveraged index ETFs (TQQQ/UPRO/SPXL/TECL/SOXL 3x, QLD/SSO 2x) at gross
+// 1.3 on any green tape, 1.5 on a strong tape, still rebalancing only at
+// scheduled slots, locking half of a big session gain, trimming to half
+// overnight, and flattening on the final session. Red tape stays
+// defensive: leveraged size is never added into a falling index.
 
 export const UNIVERSE = [
   'SPY', 'QQQ', 'IWM', 'AAPL', 'MSFT', 'GOOGL', 'AMZN', 'META',
   'NVDA', 'AVGO', 'AMD', 'TSLA', 'JPM', 'LLY', 'COST', 'NFLX',
+  'TQQQ', 'UPRO', 'SPXL', 'TECL', 'SOXL', 'QLD', 'SSO',
 ];
-export const SEMIS = new Set(['NVDA', 'AVGO', 'AMD']);
+export const SEMIS = new Set(['NVDA', 'AVGO', 'AMD', 'SOXL']);
+export const LEVERAGED = new Set(['TQQQ', 'UPRO', 'SPXL', 'TECL', 'SOXL', 'QLD', 'SSO']);
 
 export function ema(values, period) {
   if (!values.length) return null;
@@ -72,17 +77,29 @@ export function targetWeights(scored, regime) {
   const eligible = ranked.filter(
     (s) => s.score > 0 && s.dayReturn > -0.004 && s.vwapGap > -0.002,
   );
+  // Leveraged index ETFs lead the basket (owner chase decision 24 Dec);
+  // at most three of them, at most one semi-linked name, then the best
+  // plain names fill the remaining slots.
+  const ordered = [
+    ...eligible.filter((s) => LEVERAGED.has(s.symbol)),
+    ...eligible.filter((s) => !LEVERAGED.has(s.symbol)),
+  ];
   const basket = [];
   let semiCount = 0;
-  for (const s of eligible) {
+  let leveragedCount = 0;
+  for (const s of ordered) {
     if (SEMIS.has(s.symbol) && semiCount >= 1) continue;
+    if (LEVERAGED.has(s.symbol) && leveragedCount >= 3) continue;
     basket.push(s);
     if (SEMIS.has(s.symbol)) semiCount += 1;
+    if (LEVERAGED.has(s.symbol)) leveragedCount += 1;
     if (basket.length >= regime.basketSize) break;
   }
   const weights = new Map();
   if (!basket.length || regime.gross <= 0) return weights;
-  const inv = basket.map((s) => 1 / Math.max(0.0004, s.vol));
+  // Square-root inverse vol: plain inverse vol would starve the 3x funds
+  // (their realized vol is ~3x the index) and undo the chase sizing.
+  const inv = basket.map((s) => 1 / Math.sqrt(Math.max(0.0004, s.vol)));
   const invSum = inv.reduce((a, b) => a + b, 0);
   basket.forEach((s, i) => {
     weights.set(s.symbol, Math.min(regime.maxName, regime.gross * (inv[i] / invSum)));
@@ -90,29 +107,26 @@ export function targetWeights(scored, regime) {
   return weights;
 }
 
-// Gross ladder (revised after Dec 22 tape review): moderate by default. Holiday-week flow (pension/CTA buying,
-// short covering) argues long participation; hawkish Fed + PCE risk argues
-// against full size. Profit and drawdown ladders both step gross down hard.
+// Gross ladder (owner chase decision 24 Dec, superseding the 23 Dec
+// aggressive-basket ladder): green tape sizes leveraged gross 1.3, strong
+// tape 1.5; red tape stays defensive and never adds leveraged size into a
+// falling index. Profit/drawdown caps are rescaled to leveraged moves:
+// lock half of a +1.2% session, quarter at +2.4%; cut at -0.8% session,
+// halt at 1.6% drawdown.
 export function regimeFor({ spy, qqq, breadth, sessionReturn, drawdown }) {
   const indexTrend = ((spy?.trend ?? 0) + (qqq?.trend ?? 0)) / 2;
   const indexDay = ((spy?.dayReturn ?? 0) + (qqq?.dayReturn ?? 0)) / 2;
   let gross = 0.55;
-  // Owner decision 23 Dec: aggressive basket after a good PCE print.
-  // Strong tape (green indexes, breadth, trend) sizes to the top of the
-  // planned range and a step above it; weak tape stays defensive below.
-  if (indexDay > 0.004 && indexTrend > 0.001 && breadth >= 0.7) gross = 0.9;
-  // Owner override 23 Dec 18:25 WIB: good PCE + green tape at any size
-  // sizes the entry basket at 0.75; thin green no longer drops to 0.55.
-  // The tape is the PCE reaction the bot can see; red tape stays defensive.
-  else if (indexDay > 0) gross = 0.75;
+  if (indexDay > 0.004 && indexTrend > 0.001 && breadth >= 0.7) gross = 1.5;
+  else if (indexDay > 0) gross = 1.3;
   else if (indexDay < -0.004 || breadth < 0.3) gross = 0.18;
   else if (indexDay < 0 || indexTrend < -0.001) gross = 0.38;
-  if (sessionReturn >= 0.007) gross = Math.min(gross, 0.2);
-  else if (sessionReturn >= 0.0035) gross = Math.min(gross, 0.35);
-  if (drawdown >= 0.006) gross = 0;
-  else if (drawdown >= 0.0035) gross = Math.min(gross, 0.22);
-  else if (drawdown >= 0.002) gross = Math.min(gross, 0.4);
-  return { gross, basketSize: 6, maxName: 0.16, indexDay, indexTrend };
+  if (sessionReturn >= 0.024) gross = Math.min(gross, 0.4);
+  else if (sessionReturn >= 0.012) gross = Math.min(gross, 0.7);
+  if (drawdown >= 0.016) gross = 0;
+  else if (drawdown >= 0.008) gross = Math.min(gross, 0.5);
+  else if (drawdown >= 0.004) gross = Math.min(gross, 0.9);
+  return { gross, basketSize: 5, maxName: 0.4, indexDay, indexTrend };
 }
 
 export function mppmGamma10(splitReturns, periodsPerYear = 252) {

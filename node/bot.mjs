@@ -140,20 +140,22 @@ async function tick() {
   const priceOf = (s) => scored.find((x) => x.symbol === s)?.last ?? positions.get(s)?.mark ?? null;
 
   // Emergency / profit-lock triggers run on any tick, once per session each.
-  if (drawdown >= 0.006 && positions.size) {
+  // Thresholds rescaled 24 Dec for the leveraged chase book: a +0.35% lock
+  // would fire on the first leveraged move and cap the chase it exists for.
+  if (drawdown >= 0.016 && positions.size) {
     console.log('EMERGENCY flat: drawdown', (drawdown * 100).toFixed(3) + '%');
     await sellFraction(positions, priceOf, 1, 'emergency');
     state.halted = date; saveState(); return;
   }
-  if (sessionReturn <= -0.0035 && state.cutHalf !== date && positions.size) {
+  if (sessionReturn <= -0.008 && state.cutHalf !== date && positions.size) {
     await sellFraction(positions, priceOf, 0.5, 'cut-half');
     state.cutHalf = date; saveState(); return;
   }
-  if (sessionReturn >= 0.007 && state.lockedQuarter !== date && positions.size) {
+  if (sessionReturn >= 0.024 && state.lockedQuarter !== date && positions.size) {
     await sellFraction(positions, priceOf, 0.75, 'lock-to-quarter');
     state.lockedQuarter = date; state.lockedHalf = date; saveState(); return;
   }
-  if (sessionReturn >= 0.0035 && state.lockedHalf !== date && positions.size) {
+  if (sessionReturn >= 0.012 && state.lockedHalf !== date && positions.size) {
     await sellFraction(positions, priceOf, 0.5, 'lock-half');
     state.lockedHalf = date; saveState(); return;
   }

@@ -5,11 +5,15 @@
 [![reward](https://make.fun/badge/predicted-stocks-week-01/arukh89/predicted-stocks-week-01/reward.svg)](https://make.fun/bounty/predicted-stocks-week-01?utm_source=github&utm_medium=readme&utm_campaign=predicted-stocks-week-01)
 
 Cakra Week Equities: a low-churn US equities bot for the five-session
-predicted.gg week race, sized for MPPM(gamma=10). Diversified quality
-basket (relative strength, VWAP, EMA trend), scheduled rebalances only
-(10:00 / 13:30 / pre-close ET), half-profit locks, overnight trim to half,
-final-session flatten, drawdown cut/halt. No order is placed by a plain
-monitor tick or a restart.
+predicted.gg week race, sized for MPPM(gamma=10). Session 1 ran a
+diversified quality basket (relative strength, VWAP, EMA trend) and
+finished +0.36% against a +2.10% paid cutoff set by leveraged-ETF books;
+from session 2 the basket leads with leveraged index ETFs (TQQQ/UPRO/
+SPXL/TECL/SOXL/QLD/SSO) at gross 1.3 on green tape, 1.5 on strong tape,
+defensive on red. Scheduled rebalances only (10:00 / 13:30 / pre-close
+ET), half-profit locks rescaled to leveraged moves, overnight trim to
+half, final-session flatten, drawdown cut/halt. No order is placed by a
+plain monitor tick or a restart.
 
 ## Run it
 

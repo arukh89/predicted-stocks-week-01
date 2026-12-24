@@ -18,11 +18,14 @@ const strong = regimeFor({ spy: { trend: 0.002, dayReturn: 0.005 },
   qqq: { trend: 0.002, dayReturn: 0.005 }, breadth: 0.8, sessionReturn: 0, drawdown: 0 });
 const weak = regimeFor({ spy: { trend: -0.002, dayReturn: -0.006 },
   qqq: { trend: -0.002, dayReturn: -0.006 }, breadth: 0.2, sessionReturn: 0, drawdown: 0 });
-assert.ok(strong.gross > weak.gross && weak.gross <= 0.2, 'regime ladder');
+assert.ok(strong.gross === 1.5 && weak.gross <= 0.2, 'regime ladder');
+const green = regimeFor({ spy: { trend: 0, dayReturn: 0.001 },
+  qqq: { trend: 0, dayReturn: 0.001 }, breadth: 0.5, sessionReturn: 0, drawdown: 0 });
+assert.equal(green.gross, 1.3, 'green tape leveraged gross');
 const locked = regimeFor({ spy: { trend: 0.002, dayReturn: 0.005 },
-  qqq: { trend: 0.002, dayReturn: 0.005 }, breadth: 0.8, sessionReturn: 0.008, drawdown: 0 });
-assert.ok(locked.gross <= 0.2, 'profit lock cap');
-const halted = regimeFor({ spy: null, qqq: null, breadth: 0.5, sessionReturn: -0.01, drawdown: 0.007 });
+  qqq: { trend: 0.002, dayReturn: 0.005 }, breadth: 0.8, sessionReturn: 0.03, drawdown: 0 });
+assert.ok(locked.gross <= 0.4, 'profit lock cap');
+const halted = regimeFor({ spy: null, qqq: null, breadth: 0.5, sessionReturn: -0.02, drawdown: 0.02 });
 assert.equal(halted.gross, 0, 'drawdown halt');
 // Weights respect gross and per-name cap; at most one semi.
 const scored = ['SPY', 'QQQ', 'AAPL', 'MSFT', 'NVDA', 'AMD', 'META', 'GOOGL']
@@ -30,8 +33,16 @@ const scored = ['SPY', 'QQQ', 'AAPL', 'MSFT', 'NVDA', 'AMD', 'META', 'GOOGL']
 const w = targetWeights(scored, strong);
 const total = [...w.values()].reduce((a, b) => a + b, 0);
 assert.ok(total <= strong.gross + 1e-9, 'gross cap');
-assert.ok([...w.values()].every((x) => x <= 0.16 + 1e-9), 'name cap');
+assert.ok([...w.values()].every((x) => x <= 0.4 + 1e-9), 'name cap');
 assert.ok([...w.keys()].filter((s) => ['NVDA', 'AMD', 'AVGO'].includes(s)).length <= 1, 'semi cap');
+// Leveraged ETFs lead the basket, at most three, SOXL counts as the semi.
+const levScored = ['SPY', 'QQQ', 'TQQQ', 'UPRO', 'SPXL', 'TECL', 'SOXL', 'NVDA', 'AAPL']
+  .map((s, i) => scoreSymbol(s, bars(100, 0.3 - i * 0.01), 0.005));
+const lw = targetWeights(levScored, green);
+const levNames = [...lw.keys()].filter((s) => ['TQQQ', 'UPRO', 'SPXL', 'TECL', 'SOXL', 'QLD', 'SSO'].includes(s));
+assert.ok(levNames.length === 3, 'three leveraged names lead');
+assert.ok(!lw.has('NVDA') || !lw.has('SOXL'), 'SOXL/NVDA semi exclusivity');
+assert.ok([...lw.values()].reduce((a, b) => a + b, 0) > 1.0, 'leveraged gross above 1');
 // MPPM: steady small gains beat one big gain + one loss at gamma=10.
 assert.ok(mppmGamma10([0.002, 0.002, 0.002, 0.002, 0.002]) >
           mppmGamma10([0.02, -0.01, 0, 0, 0]), 'gamma10 steadiness');
